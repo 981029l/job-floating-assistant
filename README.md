@@ -7,6 +7,12 @@
 
 ## 核心特性
 
+### 协议兼容、思考控制与防卡死优化（v1.5.1）
+
+- **默认保持 `Chat Completions` 协议**：在「AI 设置 → 协议与推理兼容设置」中默认使用 `/chat/completions`、流式输出与严谨两阶段匹配，同时支持按需切换 `Responses (/responses)`、关闭流式（一次性接收）、调整 `reasoning_effort`（低思考/极简）与 `max_tokens`（4096/8192/16384），并支持开启「快速单步直出」模式大幅降低耗时与 Token 消耗。
+- **中转流式容错**：默认在收到 `[DONE]` 且正文非空、且未返回 `length`/`content_filter` 等异常原因时允许缺省 `finish_reason`，兼容部分中转站转发流式响应时不补发 `finish_reason: stop` 帧的情况。
+- **开场称呼与匹配容错**：修复首句已含「X女士您好」时重复拼接「您好，」的问题；`JobMatch` 支持忽略引文中的 Markdown 装饰符并识别中途截断的 JSON；悬浮窗及设置页模拟推理弹窗新增实时等待秒数、手动「取消」按钮与 `try / finally` 状态清理。
+
 ### Gemini 官方支持（v1.4.5）
 
 1. 进入「AI 设置」，在预设中选择「Gemini 官方」。应用填入 `https://generativelanguage.googleapis.com/v1beta/openai` 和默认文本模型 `gemini-4-hydrogen`。
@@ -91,7 +97,7 @@
 
 每次代码提交均通过 GitHub Actions 云端虚拟机自动化打包并发布 Releases：
 
-- **最新正式版直链**：[JobAssistant-v1.5.0.apk](https://github.com/981029l/job-floating-assistant/releases/download/v1.5.0/JobAssistant-v1.5.0.apk)
+- **最新正式版直链**：[JobAssistant-v1.5.1.apk](https://github.com/981029l/job-floating-assistant/releases/download/v1.5.1/JobAssistant-v1.5.1.apk)
 - **版本发布页面**：[GitHub Releases](https://github.com/981029l/job-floating-assistant/releases)
 - **覆盖安装说明**：从 v1.1.6 开始已固化统一签名，后续每次更新直接下载 APK 覆盖安装即可。
 
@@ -151,6 +157,12 @@ job-floating-assistant/
 ---
 
 ## 版本演进记录
+
+- **v1.5.1**：
+  - 默认保持 `Chat Completions` 协议，并在「AI 设置」新增可展开的「协议与推理兼容设置」：支持切换 `Responses (/responses)`、关闭流式（非流式接收）、设置 `reasoning_effort`、`max_tokens` 输出上限与「快速单步」生成策略。
+  - 新增中转流式容错（收到 `[DONE]` 且正文非空允许缺省 `finish_reason`，仍严格拦截截断/过滤）。
+  - 修复首次破冰称呼重复（如 `您好，李女士您好`）、增强 `JobMatch` 容错与截断提示、优化默认提示词边界表达，并为悬浮窗及设置页模拟弹窗补齐实时等待秒数、取消按钮与 `try / finally` 状态复位。
+  - 补充相关单元测试；沿用统一 `debug.keystore` 固化签名，支持直接覆盖升级。
 
 - **v1.5.0**：
   - 悬浮窗全新上线「聊天记录 / 对方消息」可视化卡片：在深入沟通、已读未回等场景下直观展示已捕获的历史对话与对方最新提问，配备状态徽章，支持点击「查看/修改」展开。

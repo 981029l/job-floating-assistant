@@ -58,7 +58,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -121,8 +123,11 @@ fun MainScreen() {
                 Toast.makeText(context, "正在查询云端最新版本...", Toast.LENGTH_SHORT).show()
             }
             scope.launch {
-                val res = UpdateManager.checkForUpdate(context)
-                isCheckingUpdate = false
+                val res = try {
+                    UpdateManager.checkForUpdate(context)
+                } finally {
+                    isCheckingUpdate = false
+                }
                 res.onSuccess { info ->
                     if (info.hasUpdate) {
                         updateInfo = info
@@ -437,8 +442,11 @@ fun MainScreen() {
                             }
                             isFetchingModels = true
                             scope.launch {
-                                val result = DeepSeekClient.fetchModelList(context)
-                                isFetchingModels = false
+                                val result = try {
+                                    DeepSeekClient.fetchModelList(context)
+                                } finally {
+                                    isFetchingModels = false
+                                }
                                 result.onSuccess { models ->
                                     fetchedModels = models
                                     showModelDialog = true
@@ -2278,8 +2286,11 @@ fun ProfileTab(
                                         }
                                         isGeneratingSummary = true
                                         scope.launch {
-                                            val res = DeepSeekClient.generateAiSummary(context)
-                                            isGeneratingSummary = false
+                                            val res = try {
+                                                DeepSeekClient.generateAiSummary(context)
+                                            } finally {
+                                                isGeneratingSummary = false
+                                            }
                                             res.onSuccess {
                                                 aiSummary = it
                                                 StorageManager.saveAiSummary(context, it)
@@ -2346,8 +2357,11 @@ fun ProfileTab(
                                                 }
                                                 isGeneratingSummary = true
                                                 scope.launch {
-                                                    val res = DeepSeekClient.generateAiSummary(context)
-                                                    isGeneratingSummary = false
+                                                    val res = try {
+                                                        DeepSeekClient.generateAiSummary(context)
+                                                    } finally {
+                                                        isGeneratingSummary = false
+                                                    }
                                                     res.onSuccess {
                                                         aiSummary = it
                                                         StorageManager.saveAiSummary(context, it)
@@ -2436,8 +2450,11 @@ fun ProfileTab(
                             }
                             isExtractingAll = true
                             scope.launch {
-                                val res = DeepSeekClient.extractStructuredResume(context, resumeContent)
-                                isExtractingAll = false
+                                val res = try {
+                                    DeepSeekClient.extractStructuredResume(context, resumeContent)
+                                } finally {
+                                    isExtractingAll = false
+                                }
                                 res.onSuccess { data ->
                                     if (data.targetRole.isNotBlank()) {
                                         targetRole = data.targetRole
@@ -2521,11 +2538,24 @@ fun SettingsTab(
     // 模拟测试弹窗状态
     var showSimulationModal by remember { mutableStateOf(false) }
     var isSimulatingOnline by remember { mutableStateOf(false) }
+    var simJob by remember { mutableStateOf<Job?>(null) }
+    var simToken by remember { mutableIntStateOf(0) }
+    var simStageText by remember { mutableStateOf("") }
+    var simElapsedSec by remember { mutableIntStateOf(0) }
     var simulatedGreetings by remember { mutableStateOf<List<GreetingOption>>(emptyList()) }
     var simError by remember { mutableStateOf("") }
     var simErrorReport by remember { mutableStateOf("") }
     var lastGenerationError by remember { mutableStateOf(StorageManager.getGenerationError(context)) }
     var simIdx by remember { mutableStateOf(0) }
+
+    // 协议与兼容配置状态
+    var apiProtocol by remember { mutableStateOf(StorageManager.getApiProtocol(context)) }
+    var streamEnabled by remember { mutableStateOf(StorageManager.isStreamEnabled(context)) }
+    var compatMissingFinishReason by remember { mutableStateOf(StorageManager.isCompatMissingFinishReason(context)) }
+    var fastMode by remember { mutableStateOf(StorageManager.isFastMode(context)) }
+    var maxTokens by remember { mutableIntStateOf(StorageManager.getMaxTokens(context)) }
+    var reasoningEffort by remember { mutableStateOf(StorageManager.getReasoningEffort(context)) }
+    var showAdvancedConfig by remember { mutableStateOf(false) }
 
     DisposableEffect(context) {
         val stopObserving = StorageManager.observeGenerationError(context) { lastGenerationError = it }
@@ -2710,8 +2740,11 @@ fun SettingsTab(
                             }
                             isTestingConnection = true
                             scope.launch {
-                                val result = DeepSeekClient.fetchModelListWithLatency(context)
-                                isTestingConnection = false
+                                val result = try {
+                                    DeepSeekClient.fetchModelListWithLatency(context)
+                                } finally {
+                                    isTestingConnection = false
+                                }
                                 connectionTested = true
                                 result.onSuccess { (models, latency) ->
                                     fetchedModels = models
@@ -2818,6 +2851,141 @@ fun SettingsTab(
                             fontSize = 10.5.sp,
                             color = if (connectionTested && fetchedModels.isNotEmpty()) Color(0xFF059669) else Color(0xFF94A3B8)
                         )
+                    }
+                }
+
+                // 高级协议与推理兼容配置（默认保持 chat/completions + 流式 + 两阶段）
+                val summaryBadge = buildString {
+                    append(if (apiProtocol == ApiProtocol.CHAT_COMPLETIONS) "chat/completions" else "responses")
+                    append(" · ")
+                    append(if (streamEnabled) "流式" else "非流式")
+                    append(" · ")
+                    append(if (fastMode) "快速单步" else "严谨两阶段")
+                    if (reasoningEffort.isNotBlank()) append(" · 思考:$reasoningEffort")
+                    if (maxTokens > 0) append(" · 上限:$maxTokens")
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF8FAFC))
+                        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAdvancedConfig = !showAdvancedConfig },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("协议与推理兼容设置", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF334155))
+                            Text(summaryBadge, fontSize = 10.sp, color = Color(0xFF64748B))
+                        }
+                        Text(
+                            text = if (showAdvancedConfig) "收起" else "展开调整",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF4F46E5)
+                        )
+                    }
+
+                    if (showAdvancedConfig) {
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                        Text("接口协议（默认 Chat Completions）：", fontSize = 10.5.sp, color = Color(0xFF64748B))
+                        SettingChoiceChipRow(
+                            options = listOf(
+                                ApiProtocol.CHAT_COMPLETIONS to "Chat Completions",
+                                ApiProtocol.RESPONSES to "Responses (/responses)"
+                            ),
+                            selected = apiProtocol,
+                            onSelect = {
+                                apiProtocol = it
+                                StorageManager.saveApiProtocol(context, it)
+                            }
+                        )
+
+                        Text("生成策略：", fontSize = 10.5.sp, color = Color(0xFF64748B))
+                        SettingChoiceChipRow(
+                            options = listOf(
+                                false to "严谨两阶段（防幻觉核对）",
+                                true to "快速单步（省时省Token）"
+                            ),
+                            selected = fastMode,
+                            onSelect = {
+                                fastMode = it
+                                StorageManager.saveFastMode(context, it)
+                            }
+                        )
+
+                        Text("思考强度（部分思考模型有效，默认不传）：", fontSize = 10.5.sp, color = Color(0xFF64748B))
+                        SettingChoiceChipRow(
+                            options = listOf(
+                                "" to "默认",
+                                "low" to "低思考 (low)",
+                                "minimal" to "极简 (minimal)"
+                            ),
+                            selected = reasoningEffort,
+                            onSelect = {
+                                reasoningEffort = it
+                                StorageManager.saveReasoningEffort(context, it)
+                            }
+                        )
+
+                        Text("输出长度上限 max_tokens（防部分中转截断）：", fontSize = 10.5.sp, color = Color(0xFF64748B))
+                        SettingChoiceChipRow(
+                            options = listOf(
+                                0 to "默认",
+                                4096 to "4096",
+                                8192 to "8192",
+                                16384 to "16384"
+                            ),
+                            selected = maxTokens,
+                            onSelect = {
+                                maxTokens = it
+                                StorageManager.saveMaxTokens(context, it)
+                            }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("启用流式输出 (stream)", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF334155))
+                                Text("关闭后改为一次性非流式接收", fontSize = 9.5.sp, color = Color(0xFF94A3B8))
+                            }
+                            Switch(
+                                checked = streamEnabled,
+                                onCheckedChange = {
+                                    streamEnabled = it
+                                    StorageManager.saveStreamEnabled(context, it)
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("兼容无 finish_reason 的中转流", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF334155))
+                                Text("收到 [DONE] 且正文非空即放行，仍拦截 length 截断", fontSize = 9.5.sp, color = Color(0xFF94A3B8))
+                            }
+                            Switch(
+                                checked = compatMissingFinishReason,
+                                onCheckedChange = {
+                                    compatMissingFinishReason = it
+                                    StorageManager.saveCompatMissingFinishReason(context, it)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2961,21 +3129,38 @@ fun SettingsTab(
                         Toast.makeText(context, "请先填写并保存 API Key，方可在线模拟测试", Toast.LENGTH_LONG).show()
                         return@OutlinedButton
                     }
+                    simJob?.cancel()
+                    val activeToken = ++simToken
                     showSimulationModal = true
-                    // 真实在线调用生成
                     isSimulatingOnline = true
+                    simElapsedSec = 0
+                    simStageText = if (fastMode) GreetingStage.DIRECT.description else GreetingStage.MATCHING.description
                     simError = ""
                     simErrorReport = ""
-                    scope.launch {
-                        val testJd = "岗位职责：负责核心业务微前端架构与高并发页面研发，要求精通前端工程化、TypeScript与性能调优，具有大规模落地实践经验。"
-                        val res = DeepSeekClient.generateGreetings(context, testJd)
-                        isSimulatingOnline = false
-                        res.onSuccess {
-                            simulatedGreetings = it
-                            simIdx = 0
-                        }.onFailure { err ->
-                            simError = err.message ?: "生成失败"
-                            simErrorReport = (err as? GenerationFailure)?.report.orEmpty()
+                    simJob = scope.launch {
+                        val ticker = launch {
+                            while (isActive) {
+                                delay(1000)
+                                simElapsedSec++
+                            }
+                        }
+                        try {
+                            val testJd = "岗位职责：负责核心业务微前端架构与高并发页面研发，要求精通前端工程化、TypeScript与性能调优，具有大规模落地实践经验。"
+                            val res = DeepSeekClient.generateGreetings(context, testJd) { stage ->
+                                simStageText = stage.description
+                            }
+                            res.onSuccess {
+                                simulatedGreetings = it
+                                simIdx = 0
+                            }.onFailure { err ->
+                                simError = err.message ?: "生成失败"
+                                simErrorReport = (err as? GenerationFailure)?.report.orEmpty()
+                            }
+                        } finally {
+                            ticker.cancel()
+                            if (simToken == activeToken) {
+                                isSimulatingOnline = false
+                            }
                         }
                     }
                 },
@@ -3138,7 +3323,14 @@ fun SettingsTab(
 
     // 真实在线模拟破冰弹窗 (100% 拒绝静态假前端话术)
     if (showSimulationModal) {
-        Dialog(onDismissRequest = { showSimulationModal = false }) {
+        val closeSimulationModal = {
+            simToken++
+            simJob?.cancel()
+            simJob = null
+            isSimulatingOnline = false
+            showSimulationModal = false
+        }
+        Dialog(onDismissRequest = closeSimulationModal) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3179,7 +3371,7 @@ fun SettingsTab(
                         }
 
                         IconButton(
-                            onClick = { showSimulationModal = false },
+                            onClick = closeSimulationModal,
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
@@ -3195,12 +3387,22 @@ fun SettingsTab(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(120.dp),
+                                .heightIn(min = 130.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color(0xFF4F46E5), strokeWidth = 2.dp)
-                                Text("正在调用 $modelName 在线推理...", fontSize = 11.sp, color = Color(0xFF64748B))
+                                Text(simStageText.ifBlank { "正在调用 $modelName 在线推理..." }, fontSize = 11.sp, color = Color(0xFF334155))
+                                Text("已等待 ${simElapsedSec} 秒", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                                TextButton(onClick = {
+                                    simToken++
+                                    simJob?.cancel()
+                                    simJob = null
+                                    isSimulatingOnline = false
+                                    simError = "已手动取消本次生成"
+                                }) {
+                                    Text("取消请求", fontSize = 11.sp, color = Color(0xFFDC2626))
+                                }
                             }
                         }
                     } else if (simError.isNotBlank()) {
@@ -3293,6 +3495,38 @@ fun SettingsTab(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> SettingChoiceChipRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isSelected) Color(0xFFEEF2FF) else Color.White,
+                border = BorderStroke(1.dp, if (isSelected) Color(0xFF818CF8) else Color(0xFFE2E8F0)),
+                modifier = Modifier.clickable { onSelect(value) }
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 10.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) Color(0xFF4F46E5) else Color(0xFF475569),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                )
             }
         }
     }
@@ -3860,8 +4094,11 @@ fun InterviewTab(
                 isGenerating = true
                 errorMessage = null
                 coroutineScope.launch {
-                    val result = DeepSeekClient.generateInterviewQuestions(context, jd)
-                    isGenerating = false
+                    val result = try {
+                        DeepSeekClient.generateInterviewQuestions(context, jd)
+                    } finally {
+                        isGenerating = false
+                    }
                     result.onSuccess { list ->
                         if (list.isNotEmpty()) {
                             questions = list

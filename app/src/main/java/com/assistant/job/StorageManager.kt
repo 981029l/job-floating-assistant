@@ -29,6 +29,12 @@ object StorageManager {
     private const val KEY_CUSTOM_TAGS = "custom_tech_tags"
     private const val KEY_GENERATION_ERROR = "last_generation_error"
     private const val KEY_JOB_MEMORY = "job_memory_store_v1"
+    private const val KEY_API_PROTOCOL = "api_protocol"
+    private const val KEY_STREAM_ENABLED = "stream_enabled"
+    private const val KEY_COMPAT_MISSING_FINISH_REASON = "compat_missing_finish_reason"
+    private const val KEY_FAST_MODE = "fast_single_stage_mode"
+    private const val KEY_MAX_TOKENS = "max_tokens_limit"
+    private const val KEY_REASONING_EFFORT = "reasoning_effort"
 
     const val DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
     const val DEFAULT_MODEL = "deepseek-flash"
@@ -582,5 +588,62 @@ HR 已经收到候选人简历，并明确表示将简历转交给技术人员�
 
     fun getJobMemory(context: Context): String {
         return getPrefs(context).getString(KEY_JOB_MEMORY, "") ?: ""
+    }
+
+    fun saveApiProtocol(context: Context, protocol: ApiProtocol) {
+        getPrefs(context).edit().putString(KEY_API_PROTOCOL, protocol.id).apply()
+    }
+
+    fun getApiProtocol(context: Context): ApiProtocol {
+        return ApiProtocol.fromId(getPrefs(context).getString(KEY_API_PROTOCOL, ApiProtocol.CHAT_COMPLETIONS.id))
+    }
+
+    fun saveStreamEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_STREAM_ENABLED, enabled).apply()
+    }
+
+    fun isStreamEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_STREAM_ENABLED, true)
+    }
+
+    fun saveCompatMissingFinishReason(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_COMPAT_MISSING_FINISH_REASON, enabled).apply()
+    }
+
+    fun isCompatMissingFinishReason(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_COMPAT_MISSING_FINISH_REASON, true)
+    }
+
+    fun saveFastMode(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_FAST_MODE, enabled).apply()
+    }
+
+    fun isFastMode(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_FAST_MODE, false)
+    }
+
+    fun saveMaxTokens(context: Context, maxTokens: Int) {
+        getPrefs(context).edit().putInt(KEY_MAX_TOKENS, maxTokens).apply()
+    }
+
+    fun getMaxTokens(context: Context): Int {
+        return getPrefs(context).getInt(KEY_MAX_TOKENS, 0)
+    }
+
+    fun saveReasoningEffort(context: Context, effort: String) {
+        getPrefs(context).edit().putString(KEY_REASONING_EFFORT, effort).apply()
+    }
+
+    fun getReasoningEffort(context: Context): String {
+        return getPrefs(context).getString(KEY_REASONING_EFFORT, "") ?: ""
+    }
+
+    internal fun getRequestOptions(context: Context): AiEndpointConfig.RequestOptions {
+        return AiEndpointConfig.RequestOptions(
+            protocol = getApiProtocol(context),
+            stream = isStreamEnabled(context),
+            maxTokens = getMaxTokens(context),
+            reasoningEffort = getReasoningEffort(context)
+        )
     }
 }

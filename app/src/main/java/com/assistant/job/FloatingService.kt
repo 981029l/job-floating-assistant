@@ -32,11 +32,14 @@ import android.widget.HorizontalScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -1007,25 +1010,74 @@ class FloatingService : Service() {
         container.removeAllViews()
         val density = resources.displayMetrics.density
 
+        val isFast = StorageManager.isFastMode(this)
+        var currentStageText = if (isFast) GreetingStage.DIRECT.description else GreetingStage.MATCHING.description
+        var elapsedSeconds = 0
+
         val progressBar = ProgressBar(this).apply {
             isIndeterminate = true
         }
         val loadingText = TextView(this).apply {
-            text = GreetingStage.MATCHING.description
+            text = "$currentStageText\n已等待 0 秒"
             setTextColor(Color.parseColor("#334155"))
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, (16 * density).toInt(), 0, 0)
+            setPadding(0, (14 * density).toInt(), 0, 0)
             setLineSpacing(3f, 1.15f)
+        }
+        val cancelBtn = Button(this).apply {
+            text = "取消本次生成"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.parseColor("#475569"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F1F5F9"))
+                cornerRadius = 8 * density
+                setStroke((1 * density).toInt(), Color.parseColor("#CBD5E1"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (34 * density).toInt()
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = (10 * density).toInt()
+            }
+            setOnClickListener {
+                currentGenerationJob?.cancel()
+                container.removeAllViews()
+                container.addView(TextView(this@FloatingService).apply {
+                    text = "已取消本次生成，可点击上方按钮或切换场景重新生成。"
+                    setTextColor(Color.parseColor("#64748B"))
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(0, (16 * density).toInt(), 0, (8 * density).toInt())
+                })
+            }
         }
         container.addView(progressBar)
         container.addView(loadingText)
+        container.addView(cancelBtn)
 
         currentGenerationJob = serviceScope.launch {
-            val result = DeepSeekClient.generateGreetings(this@FloatingService, jdText, mode, chatHistory, latestMessage, screenText, resumeStatus, elapsedTime) { stage ->
-                withContext(Dispatchers.Main) {
-                    loadingText.text = stage.description
+            val tickerJob = launch {
+                while (isActive) {
+                    delay(1000)
+                    elapsedSeconds++
+                    loadingText.text = "$currentStageText\n已等待 ${elapsedSeconds} 秒"
                 }
+            }
+            val result = try {
+                DeepSeekClient.generateGreetings(this@FloatingService, jdText, mode, chatHistory, latestMessage, screenText, resumeStatus, elapsedTime) { stage ->
+                    withContext(Dispatchers.Main) {
+                        currentStageText = stage.description
+                        loadingText.text = "$currentStageText\n已等待 ${elapsedSeconds} 秒"
+                    }
+                }
+            } catch (e: CancellationException) {
+                tickerJob.cancel()
+                throw e
+            } finally {
+                tickerJob.cancel()
             }
             ensureActive()
             withContext(Dispatchers.Main) {

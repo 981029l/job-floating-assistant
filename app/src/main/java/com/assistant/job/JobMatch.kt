@@ -22,7 +22,9 @@ internal class JobMatch private constructor(
         private fun compact(text: String): String {
             val sb = StringBuilder(text.length)
             for (ch in text) {
-                if (ch.isWhitespace() || ch == '\u00a0' || ch == '\u3000') continue
+                if (ch.isWhitespace() || ch == '\u00a0' || ch == '\u3000' ||
+                    ch == '\u200b' || ch == '\ufeff' ||
+                    ch == '*' || ch == '`' || ch == '•' || ch == '·') continue
                 sb.append(
                     when (ch) {
                         '，', '、' -> ','
@@ -39,6 +41,7 @@ internal class JobMatch private constructor(
                         '—', '–', '－', '−' -> '-'
                         '／' -> '/'
                         '＋' -> '+'
+                        '～' -> '~'
                         else -> ch.lowercaseChar()
                     }
                 )
@@ -62,9 +65,19 @@ internal class JobMatch private constructor(
             }
         }
 
+        private fun extractJsonObject(raw: String): String {
+            var cleaned = raw.trim().replace("\r\n", "\n")
+            if (cleaned.startsWith("```")) {
+                cleaned = cleaned.replace(Regex("^```[a-zA-Z]*\\n?"), "").replace(Regex("\\n?```$"), "").trim()
+            }
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+        }
+
         fun parse(raw: String, input: GreetingInput): JobMatch {
+            val cleaned = extractJsonObject(raw)
             try {
-                val cleaned = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
                 val rows = JSONObject(cleaned).getJSONArray("segments")
                 val source = segments(input.jdText)
                 require(rows.length() == source.size) { "岗位匹配遗漏了 JD 段落，请重试" }
@@ -116,7 +129,14 @@ internal class JobMatch private constructor(
                 })
                 return JobMatch(input.jdText, input.resume, report.toString())
             } catch (e: JSONException) {
-                throw IllegalArgumentException("岗位匹配结果格式不完整，请重试", e)
+                val openBraces = cleaned.count { it == '{' }
+                val closeBraces = cleaned.count { it == '}' }
+                val message = if (openBraces > closeBraces && cleaned.startsWith("{")) {
+                    "岗位匹配结果输出未完整（已收 ${cleaned.length} 字符，疑似被截断），可在 AI 设置开启低思考/增大输出上限，或切换快速单步模式后重试"
+                } else {
+                    "岗位匹配结果格式不完整，请重试"
+                }
+                throw IllegalArgumentException(message, e)
             }
         }
     }

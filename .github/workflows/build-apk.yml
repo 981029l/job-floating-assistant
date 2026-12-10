@@ -40,13 +40,13 @@ jobs:
       - name: 重命名 APK 文件
         run: |
           mkdir -p release_apk
-          cp app/build/outputs/apk/release/*.apk release_apk/JobAssistant-v1.5.0.apk
+          cp app/build/outputs/apk/release/*.apk release_apk/JobAssistant-v1.5.1.apk
 
       - name: 校验 APK 版本与签名
         run: |
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs release_apk/JobAssistant-v1.5.0.apk
-          "$BUILD_TOOLS/aapt" dump badging release_apk/JobAssistant-v1.5.0.apk > apk-badging.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs release_apk/JobAssistant-v1.5.1.apk
+          "$BUILD_TOOLS/aapt" dump badging release_apk/JobAssistant-v1.5.1.apk > apk-badging.txt
           python3 - <<'PY'
           import json, pathlib, re
           version = json.loads(pathlib.Path('version.json').read_text())
@@ -60,7 +60,7 @@ jobs:
           print(badging.splitlines()[0])
           PY
           cd release_apk
-          sha256sum JobAssistant-v1.5.0.apk > SHA256SUMS.txt
+          sha256sum JobAssistant-v1.5.1.apk > SHA256SUMS.txt
 
       - name: 上传构建产物 (Artifacts)
         uses: actions/upload-artifact@v4
@@ -81,16 +81,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v1.5.0
+          tag_name: v1.5.1
           target_commitish: ${{ github.sha }}
-          name: "AI求职助手 v1.5.0 · 悬浮窗全新上线聊天记录卡片与防漏读增强"
+          name: "AI求职助手 v1.5.1 · 协议兼容、流式容错、思考控制与防卡死优化"
           body: |
-            悬浮窗全新上线「聊天记录 / 对方消息」可视化卡片与底层短消息防漏读升级：
+            面向第三方中转与多模型兼容性的稳定性升级：
 
-            - **悬浮窗上线专属「聊天记录」卡片**：深入沟通/已读等场景下直观展示抓到的对话记录与对方最新问题，状态徽章清晰标注（`对方已回 · xxx` / `已捕获 · n条` / `未捕获`），告别开盲盒。
-            - **支持聊天记录查看/修改/粘贴与一键重生**：点击展开可完整查看历史聊天，支持手动打字编辑或一键【粘贴】补充 HR 提问，点击【应用并重新生成】即刻按新上下文答复。
-            - **底层读屏防漏读升级**：彻底解除底层对短消息的盲目过滤，确保「发简历」「期望薪资多少」等 HR 真实短消息 100% 捕获，同时过滤候选人顶栏快捷操作按钮噪音。
-            - 补齐相关单元测试；沿用统一 `debug.keystore` 持久签名，支持无缝覆盖安装。
+            - **默认保持 `Chat Completions` 协议，新增「协议与推理兼容设置」**：支持在「AI 设置」按需切换 `Responses (/responses)`、关闭流式（非流式接收）、设置 `reasoning_effort`（低思考/极简）、配置 `max_tokens` 输出上限，以及启用「快速单步」直出模式大幅压低耗时与 Token 消耗。
+            - **中转流式容错**：默认在收到 `[DONE]` 且正文非空时允许缺省 `finish_reason`，解决部分中转站不补发 `finish_reason: stop` 帧导致的失败，同时仍严格拦截 `length` / `content_filter` 截断。
+            - **防转圈与开场白修复**：修复 `李女士您好` 被重复拼接为 `您好，李女士您好` 的问题；优化 `JobMatch` 对 Markdown 装饰符和截断 JSON 的提示；悬浮窗及模拟弹窗新增实时耗时计时、手动取消按钮与 `try / finally` 状态复位。
+            - 补齐相关单元测试；沿用统一 `debug.keystore` 固化签名，支持应用内一键覆盖升级。
           files: release_apk/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -104,6 +104,12 @@ internal class GenerationDiagnostics(
         val delta = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
         contentChars += (delta?.opt("content") as? String)?.length ?: 0
         reasoningChars += (delta?.opt("reasoning_content") as? String)?.length ?: 0
+        when (json.optString("type")) {
+            "response.output_text.delta" -> contentChars += (json.opt("delta") as? String)?.length ?: 0
+            "response.reasoning_summary_text.delta", "response.reasoning_text.delta" ->
+                reasoningChars += (json.opt("delta") as? String)?.length ?: 0
+            "response.completed" -> finishReason = "stop"
+        }
     }
 
     fun streamFinished() {
@@ -114,6 +120,9 @@ internal class GenerationDiagnostics(
 
     private fun metadata(json: JSONObject) {
         (json.optJSONArray("choices")?.optJSONObject(0)?.opt("finish_reason") as? String)?.let { finishReason = it }
+        (json.opt("status") as? String)?.takeIf { it.isNotBlank() && finishReason == "未返回" }?.let {
+            if (it == "completed") finishReason = "stop" else if (it == "incomplete") finishReason = "incomplete"
+        }
         val error = json.optJSONObject("error") ?: return
         providerError = listOf("code", "type", "status", "message").mapNotNull { key ->
             val value = error.opt(key)

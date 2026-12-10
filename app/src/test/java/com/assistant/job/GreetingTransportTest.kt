@@ -239,4 +239,67 @@ class GreetingTransportTest {
             }
         }
     }
+
+    @Test fun compatModeAllowsMissingFinishReasonWhenDoneIsPresentButStillRejectsTruncation() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody(event("您好，有相关经验。") + "data: [DONE]\n\n"))
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody(event("被截断的正文", reason = "length") + "data: [DONE]\n\n"))
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody(event("没有结束标记")))
+            server.start()
+
+            val ok = DeepSeekClient.completeGreetingRequest(
+                server.url("/").toString(), "test-only-key", JSONObject(), allowMissingFinishReason = true
+            )
+            assertEquals("您好，有相关经验。", ok)
+
+            for (expected in listOf("截断", "中断")) {
+                try {
+                    DeepSeekClient.completeGreetingRequest(
+                        server.url("/").toString(), "test-only-key", JSONObject(), allowMissingFinishReason = true
+                    )
+                    fail("预期异常: $expected")
+                } catch (e: IllegalStateException) {
+                    assertTrue(e.message.orEmpty().contains(expected))
+                }
+            }
+        }
+    }
+
+    @Test fun responsesProtocolSupportsNonStreamingAndStreamingPayloads() = runBlocking {
+        MockWebServer().use { server ->
+            val nonStreamJson = JSONObject()
+                .put("status", "completed")
+                .put("error", JSONObject.NULL)
+                .put("output", JSONArray().put(JSONObject()
+                    .put("type", "message")
+                    .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", "非流式Responses回复")))))
+                .toString()
+            val streamSse = "event: response.output_text.delta\n" +
+                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"流式\"}\n\n" +
+                "event: response.output_text.delta\n" +
+                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Responses回复\"}\n\n" +
+                "event: response.completed\n" +
+                "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(nonStreamJson))
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(streamSse))
+            server.start()
+
+            val body = GreetingRequestBuilder.match(MatchFixtures.cases[0].input)
+            val nonStreamOut = DeepSeekClient.completeGreetingRequest(
+                server.url("/v1/responses").toString(), "test-only-key", body,
+                options = AiEndpointConfig.RequestOptions(protocol = ApiProtocol.RESPONSES, stream = false)
+            )
+            assertEquals("非流式Responses回复", nonStreamOut)
+
+            val streamOut = DeepSeekClient.completeGreetingRequest(
+                server.url("/v1/responses").toString(), "test-only-key", body,
+                options = AiEndpointConfig.RequestOptions(protocol = ApiProtocol.RESPONSES, stream = true)
+            )
+            assertEquals("流式Responses回复", streamOut)
+        }
+    }
 }

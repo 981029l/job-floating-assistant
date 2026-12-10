@@ -22,4 +22,12 @@ class GreetingOutputTest {
         val options = parse("===风格一===\r\n$first\r\n\r\n===风格二===\r\n$second")
         assertEquals(listOf(first, second), options.map { it.text })
     }
+
+    @Test fun personalizedGreetingAvoidsDuplicatePrefix() {
+        val addressed = "李女士您好，我有多年跨端和全栈开发经验。"
+        val plain = "我有多年跨端和全栈开发经验。"
+        val options = parse("===风格一===\n$addressed\n===风格二===\n$plain")
+        assertEquals(addressed, options[0].text)
+        assertEquals("您好，$plain", options[1].text)
+    }
 }

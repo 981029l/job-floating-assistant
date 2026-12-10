@@ -98,4 +98,24 @@ class JobMatchTest {
         val report = JobMatch.parse(response, input).forInput(input)
         assertEquals("direct", report.getJSONArray("segments").getJSONObject(0).getJSONArray("items").getJSONObject(0).getString("status"))
     }
+
+    @Test fun markdownDecorationsInQuotesAreToleratedAndTruncatedJsonGivesClearHint() {
+        val input = case.input.copy(
+            jdText = "要求Vue3与React开发。",
+            resume = "项目经验：使用 Vue3 和 React 完成中后台重构。"
+        )
+        val response = MatchFixtures.report(
+            MatchFixtures.row(
+                1,
+                MatchFixtures.item("要求Vue3与React开发。", "direct", listOf("使用 **Vue3** 和 `React` 完成中后台重构。"))
+            )
+        )
+        val parsed = JobMatch.parse("下面为您匹配：\n```JSON\n$response\n```", input).forInput(input)
+        assertEquals("direct", parsed.getJSONArray("segments").getJSONObject(0).getJSONArray("items").getJSONObject(0).getString("status"))
+
+        val err = assertThrows(IllegalArgumentException::class.java) {
+            JobMatch.parse("{\"segments\":[{\"id\":1,\"items\":[{\"jd_quote\":\"半截", input)
+        }
+        assertTrue(err.message.orEmpty().contains("截断"))
+    }
 }

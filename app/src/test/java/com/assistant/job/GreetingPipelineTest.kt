@@ -128,4 +128,21 @@ class GreetingPipelineTest {
             }
         }
     }
+
+    @Test fun fastModeSkipsMatchingCallAndSendsCompleteSourcesOnce() = runBlocking {
+        val case = MatchFixtures.cases[0]
+        var calls = 0
+        val stages = mutableListOf<GreetingStage>()
+        val output = GreetingPipeline.generate(case.input, complete = { request ->
+            calls++
+            val data = inputs(request)
+            assertEquals(case.input.jdText, data.getString("job_description"))
+            assertEquals(MatchFixtures.resume, data.getJSONObject("candidate").getString("resume"))
+            assertFalse(data.has("job_match"))
+            "快速生成文案"
+        }, onStage = { stages.add(it) }, fastMode = true)
+        assertEquals("快速生成文案", output)
+        assertEquals(1, calls)
+        assertEquals(listOf(GreetingStage.DIRECT), stages)
+    }
 }

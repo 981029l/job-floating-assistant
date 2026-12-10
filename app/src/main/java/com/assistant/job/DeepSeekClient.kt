@@ -49,8 +49,8 @@ object DeepSeekClient {
                 return@withContext Result.failure(Exception("请先填写 API Key 再测试连通性"))
             }
 
-            val baseUrl = StorageManager.getBaseUrl(context).trimEnd('/')
-            val endpoint = "$baseUrl/models"
+            val baseUrl = StorageManager.getBaseUrl(context)
+            val endpoint = AiEndpointConfig.modelsEndpoint(baseUrl)
 
             val models = fetchModels(endpoint, apiKey)
             Result.success(Pair(models, System.currentTimeMillis() - startTime))
@@ -80,8 +80,9 @@ object DeepSeekClient {
                 return@withContext Result.failure(Exception("请先在上方录入或上传您的简历内容"))
             }
 
-            val baseUrl = StorageManager.getBaseUrl(context).trimEnd('/')
-            val endpoint = "$baseUrl/chat/completions"
+            val options = StorageManager.getRequestOptions(context)
+            val allowMissingFinishReason = StorageManager.isCompatMissingFinishReason(context)
+            val endpoint = AiEndpointConfig.chatEndpoint(StorageManager.getBaseUrl(context), options.protocol)
             val model = StorageManager.getModel(context)
 
             val prompt = """
@@ -178,7 +179,13 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
                 put("temperature", 0.6)
             }
 
-            val content = completeGreetingRequest(endpoint, apiKey, requestBodyJson)
+            val content = completeGreetingRequest(
+                endpoint,
+                apiKey,
+                requestBodyJson,
+                options = options,
+                allowMissingFinishReason = allowMissingFinishReason
+            )
 
             Result.success(content)
         } catch (e: CancellationException) {
@@ -200,7 +207,10 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
         onStage: suspend (GreetingStage) -> Unit = {}
     ): Result<List<GreetingOption>> = withContext(Dispatchers.IO) {
         val apiKey = StorageManager.getApiKey(context)
-        val endpoint = StorageManager.getBaseUrl(context).trimEnd('/') + "/chat/completions"
+        val options = StorageManager.getRequestOptions(context)
+        val allowMissingFinishReason = StorageManager.isCompatMissingFinishReason(context)
+        val fastMode = StorageManager.isFastMode(context)
+        val endpoint = AiEndpointConfig.chatEndpoint(StorageManager.getBaseUrl(context), options.protocol)
         val input = GreetingInput(
             StorageManager.getModel(context), StorageManager.getPromptForMode(context, mode), mode,
             jdText, StorageManager.getResume(context), chatHistory, latestMessage, screenText, resumeStatus, elapsedTime)
@@ -212,13 +222,22 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
         }.getOrDefault("未知")
         val diagnostics = GenerationDiagnostics(input, endpoint, version,
             "Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT} / ${Build.MANUFACTURER} ${Build.MODEL}",
-            "连接=${generationClient.connectTimeoutMillis} ms；连续无数据=${generationClient.readTimeoutMillis} ms；写入=${generationClient.writeTimeoutMillis} ms；单次请求总时限=${generationClient.callTimeoutMillis} ms", apiKey)
+            "连接=${generationClient.connectTimeoutMillis} ms；连续无数据=${generationClient.readTimeoutMillis} ms；写入=${generationClient.writeTimeoutMillis} ms；单次请求总时限=${generationClient.callTimeoutMillis} ms；流式=${options.stream}；协议=${options.protocol.id}", apiKey)
         try {
             require(apiKey.isNotBlank()) { "请先填写并保存 API Key" }
 
             val content = GreetingPipeline.generate(input,
-                complete = { body -> completeGreetingRequest(endpoint, apiKey, body, diagnostics) },
-                onStage = onStage, diagnostics = diagnostics)
+                complete = { body ->
+                    completeGreetingRequest(
+                        endpoint,
+                        apiKey,
+                        body,
+                        diagnostics,
+                        options = options,
+                        allowMissingFinishReason = allowMissingFinishReason
+                    )
+                },
+                onStage = onStage, diagnostics = diagnostics, fastMode = fastMode)
 
             diagnostics.operation("整理招呼语卡片")
             val options = parseOptions(content, mode)
@@ -233,11 +252,16 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
     }
 
     internal suspend fun completeGreetingRequest(
-        endpoint: String, apiKey: String, body: JSONObject,
-        diagnostics: GenerationDiagnostics? = null, httpClient: OkHttpClient = generationClient
+        endpoint: String,
+        apiKey: String,
+        body: JSONObject,
+        diagnostics: GenerationDiagnostics? = null,
+        httpClient: OkHttpClient = generationClient,
+        options: AiEndpointConfig.RequestOptions = AiEndpointConfig.RequestOptions(),
+        allowMissingFinishReason: Boolean = false
     ): String =
         suspendCancellableCoroutine { continuation ->
-            val payload = AiEndpointConfig.completionBody(body, endpoint).toString()
+            val payload = AiEndpointConfig.completionBody(body, endpoint, options).toString()
             diagnostics?.request(payload.toByteArray(Charsets.UTF_8).size)
             val request = Request.Builder().url(endpoint)
                 .addHeader("Authorization", "Bearer ${apiKey.trim()}")
@@ -253,7 +277,7 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
                     try {
                         val content = response.use {
                             diagnostics?.headers(it.code, it.header("x-request-id") ?: it.header("request-id") ?: it.header("cf-ray"), it.header("Content-Type"))
-                            GreetingResponseReader.read(it, diagnostics)
+                            GreetingResponseReader.read(it, diagnostics, allowMissingFinishReason)
                         }
                         continuation.resume(content)
                     } catch (e: Exception) {
@@ -381,9 +405,10 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
             result = result.substring(2, result.length - 2).trim()
         }
 
-        // 首次破冰若首句缺失礼貌尊称，自动补全「您好，」
+        // 首次破冰若开头十余字内缺失礼貌尊称，自动补全「您好，」（避免将「李女士您好」重复拼成「您好，李女士您好」）
         if (mode == GenerationMode.FIRST_ICEBREAK) {
-            val hasGreeting = result.startsWith("您好") || result.startsWith("你好")
+            val opening = result.take(16)
+            val hasGreeting = opening.contains("您好") || opening.contains("你好")
             if (!hasGreeting) {
                 result = "您好，$result"
             }
@@ -402,8 +427,9 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
                 return@withContext Result.failure(Exception("简历正文内容为空，无法提取"))
             }
 
-            val baseUrl = StorageManager.getBaseUrl(context).trimEnd('/')
-            val endpoint = "$baseUrl/chat/completions"
+            val options = StorageManager.getRequestOptions(context)
+            val allowMissingFinishReason = StorageManager.isCompatMissingFinishReason(context)
+            val endpoint = AiEndpointConfig.chatEndpoint(StorageManager.getBaseUrl(context), options.protocol)
             val model = StorageManager.getModel(context)
 
             val prompt = """
@@ -471,7 +497,13 @@ $rawText
                 put("temperature", 0.3)
             }
 
-            var content = completeGreetingRequest(endpoint, apiKey, requestBodyJson)
+            var content = completeGreetingRequest(
+                endpoint,
+                apiKey,
+                requestBodyJson,
+                options = options,
+                allowMissingFinishReason = allowMissingFinishReason
+            )
 
             if (content.startsWith("```json")) {
                 content = content.removePrefix("```json").trim()
@@ -523,7 +555,9 @@ $rawText
                 return@withContext Result.failure(Exception("请先在设置中配置 API Key"))
             }
 
-            val endpoint = StorageManager.getBaseUrl(context).trimEnd('/') + "/chat/completions"
+            val options = StorageManager.getRequestOptions(context)
+            val allowMissingFinishReason = StorageManager.isCompatMissingFinishReason(context)
+            val endpoint = AiEndpointConfig.chatEndpoint(StorageManager.getBaseUrl(context), options.protocol)
             val model = StorageManager.getModel(context)
 
             val messagesArray = JSONArray().apply {
@@ -545,7 +579,13 @@ $rawText
                 put("temperature", temperature)
             }
 
-            val content = completeGreetingRequest(endpoint, apiKey, requestBodyJson)
+            val content = completeGreetingRequest(
+                endpoint,
+                apiKey,
+                requestBodyJson,
+                options = options,
+                allowMissingFinishReason = allowMissingFinishReason
+            )
 
             Result.success(content)
         } catch (e: CancellationException) {

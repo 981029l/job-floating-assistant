@@ -1,9 +1,26 @@
 package com.assistant.job
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
+enum class ApiProtocol(val id: String, val label: String) {
+    CHAT_COMPLETIONS("chat_completions", "Chat Completions (/chat/completions)"),
+    RESPONSES("responses", "Responses (/responses)");
+
+    companion object {
+        fun fromId(id: String?): ApiProtocol = values().firstOrNull { it.id == id } ?: CHAT_COMPLETIONS
+    }
+}
+
 internal object AiEndpointConfig {
+    data class RequestOptions(
+        val protocol: ApiProtocol = ApiProtocol.CHAT_COMPLETIONS,
+        val stream: Boolean = true,
+        val maxTokens: Int = 0,
+        val reasoningEffort: String = ""
+    )
+
     const val GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
     const val GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen"
 
@@ -31,11 +48,85 @@ internal object AiEndpointConfig {
     fun model(value: String, baseUrl: String): String =
         if (isGeminiOfficial(baseUrl)) value.trim().removePrefix("models/") else value.trim()
 
-    fun completionBody(body: JSONObject, endpoint: String): JSONObject = JSONObject(body.toString()).apply {
-        put("stream", true)
-        if (isGeminiOfficial(endpoint)) {
-            put("model", model(getString("model"), endpoint))
-            remove("temperature")
+    private fun apiRoot(baseUrl: String): String {
+        val normalized = baseUrl(baseUrl).trimEnd('/')
+        if (isGeminiOfficial(normalized)) return normalized
+        return normalized
+            .removeSuffix("/chat/completions")
+            .removeSuffix("/responses")
+            .trimEnd('/')
+    }
+
+    fun modelsEndpoint(baseUrl: String): String = "${apiRoot(baseUrl)}/models"
+
+    fun chatEndpoint(baseUrl: String, protocol: ApiProtocol = ApiProtocol.CHAT_COMPLETIONS): String {
+        val root = apiRoot(baseUrl)
+        if (isGeminiOfficial(root)) return "$root/chat/completions"
+        return when (protocol) {
+            ApiProtocol.CHAT_COMPLETIONS -> "$root/chat/completions"
+            ApiProtocol.RESPONSES -> "$root/responses"
+        }
+    }
+
+    fun completionBody(
+        body: JSONObject,
+        endpoint: String,
+        options: RequestOptions = RequestOptions()
+    ): JSONObject {
+        if (options.protocol == ApiProtocol.RESPONSES && !isGeminiOfficial(endpoint)) {
+            return buildResponsesBody(body, endpoint, options)
+        }
+        return JSONObject(body.toString()).apply {
+            put("stream", options.stream)
+            if (isGeminiOfficial(endpoint)) {
+                put("model", model(getString("model"), endpoint))
+                remove("temperature")
+            } else {
+                if (options.maxTokens > 0) {
+                    put("max_tokens", options.maxTokens)
+                }
+                if (options.reasoningEffort.isNotBlank()) {
+                    put("reasoning_effort", options.reasoningEffort)
+                }
+            }
+        }
+    }
+
+    private fun buildResponsesBody(body: JSONObject, endpoint: String, options: RequestOptions): JSONObject {
+        val instructions = mutableListOf<String>()
+        val inputItems = JSONArray()
+        val messages = body.optJSONArray("messages")
+        if (messages != null) {
+            for (i in 0 until messages.length()) {
+                val msg = messages.optJSONObject(i) ?: continue
+                val role = msg.optString("role", "user")
+                val content = msg.optString("content", "")
+                if (content.isBlank()) continue
+                if (role == "system" || role == "developer") {
+                    instructions.add(content)
+                } else {
+                    inputItems.put(JSONObject().put("role", role).put("content", content))
+                }
+            }
+        }
+        return JSONObject().apply {
+            if (body.has("model")) {
+                put("model", model(body.getString("model"), endpoint))
+            }
+            put("stream", options.stream)
+            if (instructions.isNotEmpty()) {
+                put("instructions", instructions.joinToString("\n\n"))
+            }
+            put("input", inputItems)
+            if (body.has("temperature")) {
+                put("temperature", body.get("temperature"))
+            }
+            if (options.maxTokens > 0) {
+                put("max_output_tokens", options.maxTokens)
+            }
+            if (options.reasoningEffort.isNotBlank()) {
+                put("reasoning", JSONObject().put("effort", options.reasoningEffort))
+            }
         }
     }
 

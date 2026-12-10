@@ -140,4 +140,30 @@ class GeminiSupportTest {
             }
         }
     }
+
+    @Test fun customEndpointsSupportResponsesProtocolAndOptionalParameters() {
+        val base = "https://proxy.example.com/v1"
+        assertEquals("$base/chat/completions", AiEndpointConfig.chatEndpoint(base))
+        assertEquals("$base/responses", AiEndpointConfig.chatEndpoint(base, ApiProtocol.RESPONSES))
+        assertEquals("$base/models", AiEndpointConfig.modelsEndpoint("$base/responses"))
+        assertEquals("$base/responses", AiEndpointConfig.chatEndpoint("$base/chat/completions", ApiProtocol.RESPONSES))
+
+        val original = GreetingRequestBuilder.match(MatchFixtures.cases[0].input)
+        val responsesBody = AiEndpointConfig.completionBody(
+            original,
+            "$base/responses",
+            AiEndpointConfig.RequestOptions(
+                protocol = ApiProtocol.RESPONSES,
+                stream = false,
+                maxTokens = 8192,
+                reasoningEffort = "low"
+            )
+        )
+        assertFalse(responsesBody.getBoolean("stream"))
+        assertEquals(8192, responsesBody.getInt("max_output_tokens"))
+        assertEquals("low", responsesBody.getJSONObject("reasoning").getString("effort"))
+        assertTrue(responsesBody.getString("instructions").isNotBlank())
+        assertEquals(1, responsesBody.getJSONArray("input").length())
+        assertFalse(responsesBody.has("messages"))
+    }
 }
