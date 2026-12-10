@@ -132,7 +132,7 @@ internal class JobMatch private constructor(
                 val openBraces = cleaned.count { it == '{' }
                 val closeBraces = cleaned.count { it == '}' }
                 val message = if (openBraces > closeBraces && cleaned.startsWith("{")) {
-                    "岗位匹配结果输出未完整（已收 ${cleaned.length} 字符，疑似被截断），可在 AI 设置开启低思考/增大输出上限，或切换快速单步模式后重试"
+                    "岗位匹配结果格式未完整（已收 ${cleaned.length} 字符，疑似被截断），可在 AI 设置开启低思考/增大输出上限，或切换快速单步模式后重试"
                 } else {
                     "岗位匹配结果格式不完整，请重试"
                 }
