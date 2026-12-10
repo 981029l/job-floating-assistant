@@ -1,6 +1,6 @@
 {
-  "versionCode": 51,
-  "versionName": "1.5.1",
-  "downloadUrl": "https://github.com/981029l/job-floating-assistant/releases/download/v1.5.1/JobAssistant-v1.5.1.apk",
-  "releaseNotes": "1. 默认保持 Chat Completions 协议，并在「AI 设置」新增可展开的协议与推理兼容设置：支持按需切换 Responses (/responses)、关闭流式（非流式接收）、设置思考强度 (reasoning_effort) 与 max_tokens 上限，以及开启「快速单步」生成策略。\n2. 新增中转流式容错：收到 [DONE] 且正文非空即允许缺省 finish_reason，同时仍严格拦截 length / content_filter 截断。\n3. 修复首次破冰开头如「李女士您好」被重复拼接「您好，」的问题，增强匹配引用对 Markdown 装饰符的兼容及中途截断 JSON 提示。\n4. 悬浮窗及设置页模拟推理新增实时等待秒数、手动取消按钮与 try/finally 状态重置，杜绝异常转圈。"
+  "versionCode": 52,
+  "versionName": "1.5.2",
+  "downloadUrl": "https://github.com/981029l/job-floating-assistant/releases/download/v1.5.2/JobAssistant-v1.5.2.apk",
+  "releaseNotes": "1. 修复双风格招呼语切分 Bug：当模型只输出「===风格二===」而省略「===风格一===」标题时，仍能稳定拆分为两张独立卡片和两个独立复制按钮。\n2. 修复双换行分段兜底正则表达式误写为字面字符串导致的切分失效问题。"
 }

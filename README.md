@@ -97,7 +97,7 @@
 
 每次代码提交均通过 GitHub Actions 云端虚拟机自动化打包并发布 Releases：
 
-- **最新正式版直链**：[JobAssistant-v1.5.1.apk](https://github.com/981029l/job-floating-assistant/releases/download/v1.5.1/JobAssistant-v1.5.1.apk)
+- **最新正式版直链**：[JobAssistant-v1.5.2.apk](https://github.com/981029l/job-floating-assistant/releases/download/v1.5.2/JobAssistant-v1.5.2.apk)
 - **版本发布页面**：[GitHub Releases](https://github.com/981029l/job-floating-assistant/releases)
 - **覆盖安装说明**：从 v1.1.6 开始已固化统一签名，后续每次更新直接下载 APK 覆盖安装即可。
 
@@ -157,6 +157,10 @@ job-floating-assistant/
 ---
 
 ## 版本演进记录
+
+- **v1.5.2**：
+  - 修复双风格话术切分 Bug：当模型省略 `===风格一===` 仅保留 `===风格二===` 时，仍正确拆分为两张独立卡片和两个独立按钮；同步修复空行分段切分兜底。
+  - 补充相关单元测试；沿用统一 `debug.keystore` 固化签名，支持直接覆盖升级。
 
 - **v1.5.1**：
   - 默认保持 `Chat Completions` 协议，并在「AI 设置」新增可展开的「协议与推理兼容设置」：支持切换 `Responses (/responses)`、关闭流式（非流式接收）、设置 `reasoning_effort`、`max_tokens` 输出上限与「快速单步」生成策略。

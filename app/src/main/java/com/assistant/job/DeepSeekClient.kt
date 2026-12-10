@@ -362,12 +362,20 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
         val m1 = p1.find(cleaned)
         val m2 = p2.find(cleaned)
 
-        if (m1 != null && m2 != null && m1.range.first < m2.range.first) {
-            val part1 = cleaned.substring(m1.range.last + 1, m2.range.first).trim()
+        if (m2 != null && (m1 == null || m1.range.first < m2.range.first)) {
+            val start1 = if (m1 != null) m1.range.last + 1 else 0
+            val part1 = cleaned.substring(start1, m2.range.first).trim()
             val part2 = cleaned.substring(m2.range.last + 1).trim()
-            if (part1.isNotBlank()) list.add(GreetingOption(title1, part1))
-            if (part2.isNotBlank()) list.add(GreetingOption(title2, part2))
-            return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            if (part1.isNotBlank() && part2.isNotBlank()) {
+                list.add(GreetingOption(title1, part1))
+                list.add(GreetingOption(title2, part2))
+                return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            }
+            if (m1 != null) {
+                if (part1.isNotBlank()) list.add(GreetingOption(title1, part1))
+                if (part2.isNotBlank()) list.add(GreetingOption(title2, part2))
+                return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            }
         }
 
         // 2. 次级单行行内切分
@@ -376,16 +384,25 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
         val im1 = p1Inline.find(cleaned)
         val im2 = p2Inline.find(cleaned)
 
-        if (im1 != null && im2 != null && im1.range.first < im2.range.first) {
-            val part1 = cleaned.substring(im1.range.last + 1, im2.range.first).trim()
+        if (im2 != null && (im1 == null || im1.range.first < im2.range.first)) {
+            val start1 = if (im1 != null) im1.range.last + 1 else 0
+            val part1 = cleaned.substring(start1, im2.range.first).trim()
             val part2 = cleaned.substring(im2.range.last + 1).trim()
-            if (part1.isNotBlank()) list.add(GreetingOption(title1, part1))
-            if (part2.isNotBlank()) list.add(GreetingOption(title2, part2))
-            return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            if (part1.isNotBlank() && part2.isNotBlank()) {
+                list.add(GreetingOption(title1, part1))
+                list.add(GreetingOption(title2, part2))
+                return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            }
+            if (im1 != null) {
+                if (part1.isNotBlank()) list.add(GreetingOption(title1, part1))
+                if (part2.isNotBlank()) list.add(GreetingOption(title2, part2))
+                return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
+            }
         }
 
-        // 3. 兜底策略：若大模型以双换行分段输出了两段具有一定长度的候选内容
-        val paragraphs = cleaned.split("\\n\\n").map { it.trim() }.filter { it.length > 25 }
+        // 3. 兜底策略：若大模型以空行分段输出了两段具有一定长度的候选内容
+        val sourceWithoutFirstHeader = if (m1 != null && m2 == null) cleaned.substring(m1.range.last + 1).trim() else cleaned
+        val paragraphs = sourceWithoutFirstHeader.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.length > 25 }
         if (paragraphs.size >= 2) {
             list.add(GreetingOption(title1, paragraphs[0]))
             list.add(GreetingOption(title2, paragraphs[1]))
@@ -393,7 +410,7 @@ ${if (jdText.isNotBlank()) jdText else "无（请基于候选人整体简历提�
         }
 
         val fallbackTitle = if (mode == GenerationMode.IN_DEPTH_CHAT) "面试转化回复" else "精选破冰语"
-        list.add(GreetingOption(fallbackTitle, cleaned))
+        list.add(GreetingOption(fallbackTitle, sourceWithoutFirstHeader))
         return list.map { it.copy(text = sanitizeGreetingText(it.text, mode)) }
     }
 

@@ -30,4 +30,15 @@ class GreetingOutputTest {
         assertEquals(addressed, options[0].text)
         assertEquals("您好，$plain", options[1].text)
     }
+
+    @Test fun splitsTwoOptionsEvenWhenFirstHeaderIsOmittedOrSeparatedByBlankLine() {
+        val first = "您好，我有多年Shopify独立站开发与Node.js接口落地经验。"
+        val second = "您好，我做过Dawn主题二次开发与Core Web Vitals性能优化。"
+
+        val missingFirstHeader = parse("$first\n\n===风格二===\n$second")
+        assertEquals(listOf(first, second), missingFirstHeader.map { it.text })
+
+        val blankLineOnly = parse("$first\n\n$second")
+        assertEquals(listOf(first, second), blankLineOnly.map { it.text })
+    }
 }

@@ -40,13 +40,13 @@ jobs:
       - name: 重命名 APK 文件
         run: |
           mkdir -p release_apk
-          cp app/build/outputs/apk/release/*.apk release_apk/JobAssistant-v1.5.1.apk
+          cp app/build/outputs/apk/release/*.apk release_apk/JobAssistant-v1.5.2.apk
 
       - name: 校验 APK 版本与签名
         run: |
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs release_apk/JobAssistant-v1.5.1.apk
-          "$BUILD_TOOLS/aapt" dump badging release_apk/JobAssistant-v1.5.1.apk > apk-badging.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs release_apk/JobAssistant-v1.5.2.apk
+          "$BUILD_TOOLS/aapt" dump badging release_apk/JobAssistant-v1.5.2.apk > apk-badging.txt
           python3 - <<'PY'
           import json, pathlib, re
           version = json.loads(pathlib.Path('version.json').read_text())
@@ -60,7 +60,7 @@ jobs:
           print(badging.splitlines()[0])
           PY
           cd release_apk
-          sha256sum JobAssistant-v1.5.1.apk > SHA256SUMS.txt
+          sha256sum JobAssistant-v1.5.2.apk > SHA256SUMS.txt
 
       - name: 上传构建产物 (Artifacts)
         uses: actions/upload-artifact@v4
@@ -81,16 +81,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v1.5.1
+          tag_name: v1.5.2
           target_commitish: ${{ github.sha }}
-          name: "AI求职助手 v1.5.1 · 协议兼容、流式容错、思考控制与防卡死优化"
+          name: "AI求职助手 v1.5.2 · 修复双风格话术卡片切分问题"
           body: |
-            面向第三方中转与多模型兼容性的稳定性升级：
+            修复悬浮窗与设置页双风格话术切分异常：
 
-            - **默认保持 `Chat Completions` 协议，新增「协议与推理兼容设置」**：支持在「AI 设置」按需切换 `Responses (/responses)`、关闭流式（非流式接收）、设置 `reasoning_effort`（低思考/极简）、配置 `max_tokens` 输出上限，以及启用「快速单步」直出模式大幅压低耗时与 Token 消耗。
-            - **中转流式容错**：默认在收到 `[DONE]` 且正文非空时允许缺省 `finish_reason`，解决部分中转站不补发 `finish_reason: stop` 帧导致的失败，同时仍严格拦截 `length` / `content_filter` 截断。
-            - **防转圈与开场白修复**：修复 `李女士您好` 被重复拼接为 `您好，李女士您好` 的问题；优化 `JobMatch` 对 Markdown 装饰符和截断 JSON 的提示；悬浮窗及模拟弹窗新增实时耗时计时、手动取消按钮与 `try / finally` 状态复位。
-            - 补齐相关单元测试；沿用统一 `debug.keystore` 固化签名，支持应用内一键覆盖升级。
+            - **修复只带「===风格二===」时两段话合并成一张卡的 Bug**：模型省略首段「===风格一===」标记时，仍能自动拆分为两张独立卡片和两个独立复制按钮。
+            - **修复空行切分兜底失效**：修正空行分割表达式，确保无标题双段输出也能正常分卡。
+            - 补齐单元测试；沿用统一 `debug.keystore` 固化签名，支持应用内一键覆盖升级。
           files: release_apk/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
